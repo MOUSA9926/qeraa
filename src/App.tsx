@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Maximize, Share2, Copy, Check } from 'lucide-react';
+import { Maximize, Share2, Copy, Check, Trash2 } from 'lucide-react';
 import { useParams, useNavigate, Routes, Route } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
 
@@ -24,6 +24,8 @@ const vibrate = (pattern: number | number[]) => {
   }
 };
 
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || '';
+
 function Home() {
   const [title, setTitle] = useState('');
   const [loading, setLoading] = useState(false);
@@ -33,12 +35,17 @@ function Home() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch('/api/rooms', {
+      const res = await fetch(`${BACKEND_URL}/api/rooms`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title }),
       });
       const data = await res.json();
+      
+      const tokens = JSON.parse(localStorage.getItem('adminTokens') || '{}');
+      tokens[data.roomId] = data.adminToken;
+      localStorage.setItem('adminTokens', JSON.stringify(tokens));
+      
       navigate(`/room/${data.roomId}`);
     } catch (error) {
       console.error("Failed to create room", error);
@@ -86,6 +93,7 @@ function Home() {
 
 function Room() {
   const { roomId } = useParams<{ roomId: string }>();
+  const navigate = useNavigate();
   const [socket, setSocket] = useState<Socket | null>(null);
   
   const [title, setTitle] = useState('');
@@ -98,12 +106,23 @@ function Room() {
   const [waitingStartTime, setWaitingStartTime] = useState<number>(0);
   const [copied, setCopied] = useState(false);
 
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const cycleIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  useEffect(() => {
+    const tokens = JSON.parse(localStorage.getItem('adminTokens') || '{}');
+    if (roomId && tokens[roomId]) {
+      setIsAdmin(true);
+      setAdminToken(tokens[roomId]);
+    }
+  }, [roomId]);
+
   // Load room title
   useEffect(() => {
-    fetch(`/api/rooms/${roomId}`)
+    fetch(`${BACKEND_URL}/api/rooms/${roomId}`)
       .then(res => res.json())
       .then(data => {
         if (data.title) setTitle(data.title);
@@ -113,7 +132,7 @@ function Room() {
 
   // Setup Socket
   useEffect(() => {
-    const newSocket = io();
+    const newSocket = io(BACKEND_URL || undefined);
     setSocket(newSocket);
     
     newSocket.on('connect', () => {
@@ -138,10 +157,15 @@ function Room() {
       setWinner(state.winner);
     });
 
+    newSocket.on('room_closed', () => {
+      alert('تم إغلاق الغرفة من قبل صانعها.');
+      navigate('/');
+    });
+
     return () => {
       newSocket.disconnect();
     };
-  }, [roomId]);
+  }, [roomId, navigate]);
 
   // Choosing animation logic
   useEffect(() => {
@@ -231,6 +255,14 @@ function Room() {
     }
   };
 
+  const closeRoom = () => {
+    if (socket && adminToken) {
+      if (window.confirm('هل أنت متأكد من إغلاق الغرفة؟ سيتم طرد جميع المشاركين.')) {
+        socket.emit('close_room', { adminToken });
+      }
+    }
+  };
+
   const getVariant = (finger: ServerFinger) => {
     const id = `${finger.clientId}-${finger.fingerId}`;
     if (phase === 'selected') {
@@ -275,6 +307,14 @@ function Room() {
                 >
                   {copied ? <Check className="w-5 h-5 text-green-400" /> : <Share2 className="w-5 h-5 text-white" />}
                 </button>
+                {isAdmin && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); closeRoom(); }}
+                    className="p-3 bg-red-500/20 hover:bg-red-500/40 rounded-full backdrop-blur-md transition-colors flex items-center gap-2 ml-2"
+                  >
+                    <Trash2 className="w-5 h-5 text-red-400" />
+                  </button>
+                )}
             </div>
             
             <div className="text-right">

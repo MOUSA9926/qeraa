@@ -21,6 +21,7 @@ interface Room {
   winner: { clientId: string; fingerId: number } | null;
   waitingTimer: NodeJS.Timeout | null;
   choosingTimer: NodeJS.Timeout | null;
+  adminToken: string;
 }
 
 const rooms = new Map<string, Room>();
@@ -35,15 +36,30 @@ async function startServer() {
   const PORT = 3000;
   const httpServer = createServer(app);
   const io = new Server(httpServer, {
-    cors: { origin: "*" },
+    cors: { 
+      origin: ["http://localhost:3000", "https://fingerchooser1.netlify.app", "*"],
+      methods: ["GET", "POST"]
+    },
   });
 
   app.use(express.json());
+  
+  // Enable CORS for Express APIs
+  app.use((req, res, next) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept");
+    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(200);
+    }
+    next();
+  });
 
   // API to get or create a room
   app.post("/api/rooms", (req, res) => {
     const { title } = req.body;
     const roomId = uuidv4().substring(0, 8);
+    const adminToken = uuidv4();
     rooms.set(roomId, {
       id: roomId,
       title: title || "قرعة بدون عنوان",
@@ -52,8 +68,9 @@ async function startServer() {
       winner: null,
       waitingTimer: null,
       choosingTimer: null,
+      adminToken,
     });
-    res.json({ roomId });
+    res.json({ roomId, adminToken });
   });
 
   app.get("/api/rooms/:id", (req, res) => {
@@ -103,6 +120,16 @@ async function startServer() {
         });
       } else {
         socket.emit("error", "Room not found");
+      }
+    });
+
+    socket.on("close_room", ({ adminToken }: { adminToken: string }) => {
+      if (!currentRoomId) return;
+      const room = rooms.get(currentRoomId);
+      if (room && room.adminToken === adminToken) {
+        clearTimers(room);
+        io.to(currentRoomId).emit("room_closed");
+        rooms.delete(currentRoomId);
       }
     });
 
