@@ -1,0 +1,6 @@
+{
+  "name": "قرعة الأصابع",
+  "description": "تطبيق لعمل قرعة بين مجموعة من الأشخاص عبر وضع أصابعهم على الشاشة بطريقة تفاعلية وسلسة",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
